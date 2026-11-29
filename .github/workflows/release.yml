@@ -1,7 +1,8 @@
 name: release
 
 # Собирает архив «всё в одной папке» по тегу v* и прикрепляет его к релизу.
-# Внутри: программа + zapret-discord-youtube (скачивается на лету, не хранится в репозитории).
+# Внутри: программа + zapret-discord-youtube из последнего релиза (там есть winws.exe).
+# Важно: снимок исходников zapret НЕ подходит - в нём нет bin\winws.exe, только код.
 
 on:
   push:
@@ -14,17 +15,30 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download zapret
+      - name: Download zapret release
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest -Uri 'https://github.com/Flowseal/zapret-discord-youtube/archive/refs/heads/main.zip' -OutFile zapret.zip
+          $headers = @{ 'User-Agent' = 'zapret-auto-ci'; 'Authorization' = "Bearer $env:GITHUB_TOKEN" }
+          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest' -Headers $headers
+          Write-Host "zapret release: $($rel.tag_name)"
+          $asset = $rel.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
+          if (-not $asset) { throw 'В последнем релизе zapret нет zip-файла' }
+          Write-Host "asset: $($asset.name) ($([int]($asset.size/1MB)) MB)"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile zapret.zip
           Expand-Archive -Path zapret.zip -DestinationPath tmp -Force
-          Move-Item 'tmp/zapret-discord-youtube-main' 'zapret-discord-youtube-main'
+          $inner = Get-ChildItem tmp -Directory | Select-Object -First 1
+          if (-not $inner) { throw 'Архив zapret пуст' }
+          Move-Item $inner.FullName 'zapret-discord-youtube-main'
+          if (-not (Test-Path 'zapret-discord-youtube-main\bin\winws.exe')) { throw 'В архиве zapret нет bin\winws.exe' }
+          if (-not (Test-Path 'zapret-discord-youtube-main\service.bat')) { throw 'В архиве zapret нет service.bat' }
+          Write-Host 'zapret: ок (winws.exe и service.bat на месте)'
 
       - name: Pack
         shell: pwsh
@@ -37,10 +51,14 @@ jobs:
             Copy-Item $d -Destination $dir -Recurse
           }
           Copy-Item 'zapret-discord-youtube-main' -Destination $dir -Recurse
-          Compress-Archive -Path $dir -DestinationPath "dist/ZapretAuto-$env:GITHUB_REF_NAME.zip" -CompressionLevel Optimal
+          if (-not (Test-Path (Join-Path $dir 'zapret-discord-youtube-main\bin\winws.exe'))) { throw 'winws.exe не попал в архив' }
+          $zip = "dist/ZapretAuto-$env:GITHUB_REF_NAME.zip"
+          Compress-Archive -Path $dir -DestinationPath $zip -CompressionLevel Optimal
+          Write-Host ("готово: $zip ({0:N1} MB)" -f ((Get-Item $zip).Length / 1MB))
 
       - name: Attach to release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.zip
           generate_release_notes: true
+          fail_on_unmatched_files: true
