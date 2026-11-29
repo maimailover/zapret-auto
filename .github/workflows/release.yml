@@ -1,0 +1,46 @@
+name: release
+
+# Собирает архив «всё в одной папке» по тегу v* и прикрепляет его к релизу.
+# Внутри: программа + zapret-discord-youtube (скачивается на лету, не хранится в репозитории).
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download zapret
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -Uri 'https://github.com/Flowseal/zapret-discord-youtube/archive/refs/heads/main.zip' -OutFile zapret.zip
+          Expand-Archive -Path zapret.zip -DestinationPath tmp -Force
+          Move-Item 'tmp/zapret-discord-youtube-main' 'zapret-discord-youtube-main'
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'dist/ZapretAuto'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          Copy-Item ZapretAuto.cmd, README.md, LICENSE, CHANGELOG.md -Destination $dir
+          foreach ($d in @('ui', 'engine', 'lang', 'tools', 'screenshots')) {
+            Copy-Item $d -Destination $dir -Recurse
+          }
+          Copy-Item 'zapret-discord-youtube-main' -Destination $dir -Recurse
+          Compress-Archive -Path $dir -DestinationPath "dist/ZapretAuto-$env:GITHUB_REF_NAME.zip" -CompressionLevel Optimal
+
+      - name: Attach to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

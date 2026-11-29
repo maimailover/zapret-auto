@@ -1,0 +1,13 @@
+# пользовательские данные и отчёты — им не место в репозитории
+state/
+logs/
+
+# сторонний проект zapret: не храним в репозитории, см. README
+zapret-discord-youtube-main/
+
+# архивы и мусор
+*.zip
+*.7z
+*.log
+Thumbs.db
+desktop.ini
